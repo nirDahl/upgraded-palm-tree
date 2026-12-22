@@ -1,0 +1,129 @@
+{
+  "name": "Playwright tests - twice daily + email",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8,17 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Twice a day (8am & 5pm)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/YOUR_GITHUB_USER/YOUR_REPO/actions/workflows/playwright.yml/dispatches",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Accept", "value": "application/vnd.github+json" },
+            { "name": "X-GitHub-Api-Version", "value": "2022-11-28" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"ref\": \"main\",\n  \"inputs\": { \"grep\": \"\" }\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Start GitHub Actions run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "playwright-results",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Results from GitHub",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 260],
+      "webhookId": "5f0c6a7e-3b1d-4c55-9d8e-playwright01"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c0ffee00-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.body.status }}",
+              "rightValue": "passed",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "All tests passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=✅ Playwright PASSED — {{ $json.body.passed }} tests ({{ $json.body.repo }})",
+        "emailType": "html",
+        "message": "=<h2 style=\"color:#1a7f37\">All tests passed</h2>\n<p><b>Passed:</b> {{ $json.body.passed }} &nbsp; <b>Flaky:</b> {{ $json.body.flaky }} &nbsp; <b>Skipped:</b> {{ $json.body.skipped }}</p>\n<p><b>Duration:</b> {{ $json.body.durationSec }}s &nbsp; <b>Branch:</b> {{ $json.body.branch }}</p>\n<p><a href=\"{{ $json.body.runUrl }}\">Open the GitHub Actions run</a></p>",
+        "options": { "appendAttribution": false }
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Email: passed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [500, 160]
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=❌ Playwright {{ $json.body.status.toUpperCase() }} — {{ $json.body.failed }} failing ({{ $json.body.repo }})",
+        "emailType": "html",
+        "message": "=<h2 style=\"color:#cf222e\">Test run {{ $json.body.status }}</h2>\n<p><b>Failed:</b> {{ $json.body.failed }} &nbsp; <b>Passed:</b> {{ $json.body.passed }} &nbsp; <b>Flaky:</b> {{ $json.body.flaky }}</p>\n<p><b>Failing tests:</b></p>\n<ul>{{ ($json.body.failedTests || []).map(t => '<li>' + t + '</li>').join('') || '<li>Tests did not run — check the job log</li>' }}</ul>\n<p><a href=\"{{ $json.body.runUrl }}\">Open the run (HTML report + traces are in Artifacts)</a></p>",
+        "options": { "appendAttribution": false }
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Email: failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [500, 360]
+    }
+  ],
+  "connections": {
+    "Twice a day (8am & 5pm)": {
+      "main": [[{ "node": "Start GitHub Actions run", "type": "main", "index": 0 }]]
+    },
+    "Results from GitHub": {
+      "main": [[{ "node": "All tests passed?", "type": "main", "index": 0 }]]
+    },
+    "All tests passed?": {
+      "main": [
+        [{ "node": "Email: passed", "type": "main", "index": 0 }],
+        [{ "node": "Email: failed", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Toronto",
+    "executionOrder": "v1"
+  },
+  "active": false
+}
