@@ -32,8 +32,10 @@ test.describe('Products API', () => {
 
     expect(body.responseCode).toBe(200);
     expect(body.products.length).toBeGreaterThan(0);
+    // The site matches on product name OR category (e.g. "Jeans"), so check both.
     for (const p of body.products) {
-      expect(p.name.toLowerCase()).toMatch(/jean/);
+      const searchable = `${p.name} ${p.category?.category ?? ''}`.toLowerCase();
+      expect(searchable, `"${p.name}" does not match "jean"`).toMatch(/jean/);
     }
   });
 

@@ -4,6 +4,7 @@ const { HomePage } = require('./pages/HomePage');
 const { LoginPage } = require('./pages/LoginPage');
 const { ProductsPage } = require('./pages/ProductsPage');
 const { CartPage } = require('./pages/CartPage');
+const { loadTestData } = require('./support/test-data');
 
 // The demo site shows third-party ads that cover buttons and cause flaky clicks.
 const AD_HOSTS = /googlesyndication|doubleclick|googleadservices|adservice|fundingchoices/;
@@ -25,6 +26,10 @@ const test = base.test.extend({
   loginPage: async ({ page }, use) => use(new LoginPage(page)),
   productsPage: async ({ page }, use) => use(new ProductsPage(page)),
   cartPage: async ({ page }, use) => use(new CartPage(page)),
+
+  // Reference data fetched from the API once per run by tests/setup/data.setup.js.
+  // Read once per worker; tests must treat it as read-only.
+  testData: [async ({}, use) => use(loadTestData()), { scope: 'worker' }],
 });
 
 module.exports = { test, expect: base.expect };

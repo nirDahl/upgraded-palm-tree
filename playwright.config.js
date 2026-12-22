@@ -27,10 +27,17 @@ module.exports = defineConfig({
   },
 
   projects: [
+    // Fetches reference data from the API once per run, before the e2e tests.
+    { name: 'setup-data', testDir: './tests/setup', testMatch: /.*\.setup\.js/ },
     { name: 'api', testDir: './tests/api' },
-    { name: 'chromium', testDir: './tests/e2e', use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      testDir: './tests/e2e',
+      dependencies: ['setup-data'],
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Turn these on once the suite is stable:
-    // { name: 'firefox', testDir: './tests/e2e', use: { ...devices['Desktop Firefox'] } },
-    // { name: 'mobile-chrome', testDir: './tests/e2e', use: { ...devices['Pixel 7'] } },
+    // { name: 'firefox', testDir: './tests/e2e', dependencies: ['setup-data'], use: { ...devices['Desktop Firefox'] } },
+    // { name: 'mobile-chrome', testDir: './tests/e2e', dependencies: ['setup-data'], use: { ...devices['Pixel 7'] } },
   ],
 });
