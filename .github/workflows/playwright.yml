@@ -1,7 +1,7 @@
 name: Playwright Tests
 
 on:
-  # Started by n8n twice a day (and by you, from the Actions tab)
+  # Start it by hand from the Actions tab (n8n now schedules toolshop.yml instead)
   workflow_dispatch:
     inputs:
       grep:
@@ -39,14 +39,14 @@ jobs:
       - name: Run Playwright tests
         env:
           GREP: ${{ inputs.grep }}   # passed via env, not inlined, to avoid script injection
-        run: npx playwright test ${GREP:+--grep "$GREP"}
+        run: npx playwright test -c automationexercise/playwright.config.js ${GREP:+--grep "$GREP"}
 
       - name: Upload HTML report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
           name: playwright-report
-          path: playwright-report/
+          path: automationexercise/playwright-report/
           retention-days: 14
 
       - name: Upload traces and screenshots
@@ -55,8 +55,8 @@ jobs:
         with:
           name: test-results
           path: |
-            test-results/
-            playwright/.data/
+            automationexercise/test-results/
+            automationexercise/playwright/.data/
           include-hidden-files: true   # playwright/.data is a hidden folder
           retention-days: 14
 

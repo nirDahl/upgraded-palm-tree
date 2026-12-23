@@ -7,7 +7,7 @@ const path = require('path');
 
 const webhookUrl = process.env.N8N_WEBHOOK_URL;
 const webhookToken = process.env.N8N_WEBHOOK_TOKEN || '';
-const reportPath = path.join(__dirname, '..', 'test-results', 'results.json');
+const reportPath = path.join(__dirname, '..', 'automationexercise', 'test-results', 'results.json');
 
 function collectFailed(suites, out = []) {
   for (const suite of suites || []) {

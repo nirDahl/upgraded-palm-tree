@@ -1,16 +1,13 @@
 node_modules/
+.env
+
+# Playwright output (each suite writes these inside its own folder)
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
-.env
+playwright/.auth/
+playwright/.data/
 
-# Playwright
-/playwright-report/
-/blob-report/
-/playwright/.cache/
-/playwright/.auth/
-/playwright/.data/
-
-# Toolshop files downloaded by scripts/toolshop.ps1
-/toolshop/.cache/
+# Toolshop files downloaded by scripts/toolshop.ps1 (its license doesn't allow redistributing them)
+toolshop/docker/.cache/

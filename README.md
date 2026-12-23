@@ -1,72 +1,89 @@
 # QE Playwright + AI Framework (JavaScript)
 
-Automated UI and API tests for an e-commerce site ([automationexercise.com](https://automationexercise.com)), built with Playwright and JavaScript.
-They run in GitHub Actions, **n8n starts them twice a day**, and you get an email for every pass or fail.
+Automated UI and API tests written with Playwright and JavaScript, in two separate suites:
+
+- **toolshop/** tests [Toolshop (Practice Software Testing)](https://github.com/testsmith-io/practice-software-testing), run as your own copy in Docker. GitHub Actions runs it against the normal shop and a version with deliberate bugs, **n8n starts it twice a day**, and you get an email for every run.
+- **automationexercise/** tests the public demo shop [automationexercise.com](https://automationexercise.com). GitHub Actions runs it on every push and pull request.
 
 ```
-n8n Schedule (8am & 5pm) ──► GitHub API: start workflow ──► GitHub Actions runs Playwright
-                                                                     │
-      Email (passed / failed) ◄── n8n IF ◄── n8n Webhook ◄───────────┘ notify-n8n.js posts summary
+n8n Schedule (8am & 5pm) ──► GitHub API: start the workflow ──► GitHub Actions runs Playwright
+        │
+        └─► wait, then ask GitHub for the run's result (repeats until it finishes)
+                 └─► Email (passed / failed / didn't start) ──► saved to an n8n data table
+                                                                 └─► 6 pm weekday summary email
 ```
 
 ## Project structure
 
+The repo holds two independent test suites, each in its own folder with its own config, page objects and tests.
+
 ```
-pages/                 Page Objects (one class per page)
-tests/e2e/             UI tests (tagged @smoke / @regression)
-tests/api/             API tests (no browser needed)
-fixtures.js            Custom fixtures: page objects + ad blocking + consent handling
-scripts/notify-n8n.js  Turns the JSON report into a summary and posts it to n8n
-.github/workflows/     CI pipeline
-n8n/                   Importable n8n workflow
+automationexercise/        Suite for automationexercise.com (runs on every push and pull request)
+  playwright.config.js
+  fixtures.js              Page objects + ad blocking + consent handling
+  pages/                   Page objects (one class per page)
+  support/                 Test-data helpers
+  tests/api/               API tests (no browser needed)
+  tests/e2e/               UI tests (tagged @smoke / @regression)
+  tests/setup/             Fetches reference data from the API before the UI tests
+
+toolshop/                  Suite for Toolshop (Practice Software Testing), run on your own copy (the twice-daily schedule runs it)
+  playwright.config.js
+  fixtures.js              Page objects + API client in every test
+  pages/                   Page objects
+  support/                 API client and money helpers
+  tests/api/               API tests
+  tests/e2e/               UI tests
+  docker/                  Settings for running Toolshop in Docker (used by scripts/toolshop.ps1)
+
+scripts/toolshop.ps1       Start, stop and reset Toolshop on your PC (and in CI)
+scripts/notify-n8n.js      Turns the JSON report into a summary for n8n
+.github/workflows/         toolshop.yml (Toolshop, started by n8n) and playwright.yml (automationexercise, push/PR)
+n8n/                       Importable n8n workflow
 ```
+
+Each suite writes its reports inside its own folder (`test-results/` and `playwright-report/`).
 
 ## Run locally
 
 ```bash
 npm install
 npx playwright install chromium
+```
+
+**automationexercise**
+
+```bash
 npm test                 # everything
 npm run test:smoke       # only @smoke
 npm run test:api         # API only
-npm run test:ui          # Playwright UI mode (great for learning/debugging)
+npm run test:ui          # Playwright UI mode
 npm run report           # open the last HTML report
-npm run codegen          # record actions and generate locators
 ```
 
-## Set up the twice-daily schedule with n8n
+**Toolshop** (needs Docker Desktop running)
 
-### 1. Push this repo to GitHub
-The workflow file must be on the `main` branch for the dispatch API to find it.
+```bash
+npm run toolshop:start       # start Toolshop at http://localhost:4200 (API on :8091)
+npm run test:toolshop        # everything
+npm run test:toolshop:smoke  # only @smoke
+npm run report:toolshop      # open the last HTML report
+npm run toolshop:stop        # stop it (data is kept)
+```
 
-### 2. Create a GitHub token for n8n
-GitHub → Settings → Developer settings → **Fine-grained tokens** → New token
-- Repository access: only this repo
-- Permissions: **Actions → Read and write**
+Other Toolshop commands: `toolshop:start:bugs` (the version with deliberate bugs), `toolshop:reset`, `toolshop:status`, `toolshop:logs`, `toolshop:remove`.
 
-### 3. Import the workflow into n8n
-n8n → Workflows → **Import from file** → `n8n/playwright-scheduler.json`, then:
+## The twice-daily schedule (n8n)
 
-| Node | What to change |
-|---|---|
-| **Start GitHub Actions run** | Replace `YOUR_GITHUB_USER/YOUR_REPO` in the URL. Credential: *Header Auth*, Name `Authorization`, Value `Bearer <your GitHub token>` |
-| **Results from GitHub** (Webhook) | Credential: *Header Auth*, Name `X-Webhook-Token`, Value = a long random string you make up |
-| **Email: passed / Email: failed** | Connect your Gmail credential and change `you@example.com` (or swap in a *Send Email* SMTP node) |
-| **Twice a day** | Cron `0 8,17 * * *` = 8:00 and 17:00 in the workflow time zone (set to America/Toronto) |
+n8n runs on your PC, so GitHub can't call it. Instead n8n checks GitHub itself:
 
-Then **activate** the workflow. Copy the Webhook node's **Production URL** (it contains `/webhook/`, not `/webhook-test/`).
+1. **Twice a day (8am & 5pm)**, America/Toronto time.
+2. **Start GitHub Actions run** asks GitHub to start `toolshop.yml` (a fine-grained GitHub token with *Actions: Read and write* on this repo, saved as an n8n GitHub credential).
+3. **Wait**, then **check GitHub for the run** every 2 minutes until it finishes (it gives up after about 30 minutes).
+4. Sends an email and saves the run to the `playwright_runs` data table. The email says whether the normal shop passed (and the failed step if not), and whether the tests caught the deliberate bugs in `sprint5-with-bugs`.
+5. A second workflow, **Toolshop daily summary**, emails a summary of the day's runs at 6 pm on weekdays.
 
-### 4. Add GitHub repo secrets
-Repo → Settings → Secrets and variables → Actions:
-- `N8N_WEBHOOK_URL` = the webhook Production URL
-- `N8N_WEBHOOK_TOKEN` = the same random string used in step 3
-
-> Your n8n instance must be reachable from the internet so GitHub can call the webhook (n8n Cloud works as-is; self-hosted needs a public URL or a tunnel).
-
-### 5. Test it
-Run the n8n workflow manually ("Execute workflow") → watch the run appear in GitHub Actions → an email arrives when it finishes.
-
-Only `workflow_dispatch` runs send emails. Push/PR runs don't, so your inbox stays quiet during development.
+No GitHub secrets are needed for this. `n8n/playwright-scheduler.json` is the earlier webhook version of the workflow and is out of date.
 
 ## Simpler alternative (no n8n)
 GitHub Actions can schedule itself:
@@ -77,6 +94,7 @@ on:
 ```
 n8n is worth it when you want orchestration beyond CI: routing results to email/Slack/Jira, adding AI failure triage, or triggering tests from other events.
 
-## Next steps (AI layer)
-- Add an AI step in n8n between the Webhook and the email. It classifies each failure as a product bug, flaky test, or environment issue and writes a short summary.
+## Next steps
+- Add release gates: Toolshop smoke tests on every pull request, and fail the run if the tests stop catching the bugs in `sprint5-with-bugs`.
+- Add an AI step in n8n before the email. It classifies each failure as a product bug, flaky test, or environment issue and writes a short summary.
 - Use Playwright MCP or Playwright test agents (`npx playwright init-agents`) to explore the app and draft new tests, then review them by hand.

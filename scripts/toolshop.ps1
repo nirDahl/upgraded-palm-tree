@@ -35,11 +35,14 @@ param(
 $ToolshopCommit = '296d0fb21366e36fa8feab0b1f1c6127ca1fe004'
 $RawBase = "https://raw.githubusercontent.com/testsmith-io/practice-software-testing/$ToolshopCommit"
 
+# Everything Docker-related lives in toolshop/docker. Toolshop's own files are downloaded to
+# toolshop/docker/.cache (ignored by git). Built one folder at a time so it works on Windows and Linux (CI).
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$CacheDir = Join-Path $RepoRoot 'toolshop\.cache'
+$DockerDir = Join-Path (Join-Path $RepoRoot 'toolshop') 'docker'
+$CacheDir = Join-Path $DockerDir '.cache'
 $ComposeFile = Join-Path $CacheDir 'docker-compose.prod.yml'
-$VhostFile = Join-Path $CacheDir '_docker\vhost.conf'
-$OverrideFile = Join-Path $RepoRoot 'toolshop\compose.override.yml'
+$VhostFile = Join-Path (Join-Path $CacheDir '_docker') 'vhost.conf'
+$OverrideFile = Join-Path $DockerDir 'compose.override.yml'
 $VersionFile = Join-Path $CacheDir 'running-version.txt'
 
 $UiUrl = 'http://localhost:4200'

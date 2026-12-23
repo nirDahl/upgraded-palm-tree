@@ -1,0 +1,65 @@
+# Runs the Toolshop suite against a fresh copy of Toolshop started inside the job
+# (scripts/toolshop.ps1 does the same on your PC).
+# sprint5 is the normal shop and must pass. sprint5-with-bugs has deliberate defects:
+# its failures show what the suite catches, so that job never fails the run.
+# n8n starts it twice a day (8 am and 5 pm Toronto) and emails the result. You can also run it from the Actions tab.
+name: Toolshop tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      grep:
+        description: 'Optional tag filter, e.g. @smoke'
+        required: false
+        default: ''
+
+jobs:
+  test:
+    name: Toolshop ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.version == 'sprint5-with-bugs' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [sprint5, sprint5-with-bugs]
+    env:
+      CI: true
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Toolshop
+        shell: pwsh
+        run: ./scripts/toolshop.ps1 start -Version ${{ matrix.version }}
+
+      - name: Run Toolshop tests
+        env:
+          GREP: ${{ inputs.grep }}   # passed via env, not inlined, to avoid script injection
+        run: npx playwright test -c toolshop/playwright.config.js ${GREP:+--grep "$GREP"}
+
+      - name: Toolshop logs (on failure)
+        if: ${{ failure() }}
+        shell: pwsh
+        run: ./scripts/toolshop.ps1 logs
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: toolshop-report-${{ matrix.version }}
+          path: |
+            toolshop/playwright-report/
+            toolshop/test-results/
+          retention-days: 14

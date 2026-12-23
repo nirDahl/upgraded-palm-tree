@@ -1,9 +1,0 @@
-# Toolshop's published "web" image is built for a different processor type than GitHub's
-# machines ("exec format error"). It is only nginx plus one config file, so use the standard
-# multi-platform nginx image (same version Toolshop uses) with Toolshop's own config.
-# Paths are relative to the toolshop/ folder (the first compose file's folder).
-services:
-  web:
-    image: nginx:1.23.3-alpine
-    volumes:
-      - ./_docker/vhost.conf:/etc/nginx/conf.d/default.conf:ro

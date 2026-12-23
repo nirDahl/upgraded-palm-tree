@@ -1,10 +1,13 @@
 // @ts-check
+// automationexercise.com suite. Runs on every push and pull request.
+// Run from the repo root: npm test
 const { defineConfig, devices } = require('@playwright/test');
 
 const isCI = !!process.env.CI;
 
 module.exports = defineConfig({
   testDir: './tests',
+  outputDir: 'test-results',
   fullyParallel: true,
   forbidOnly: isCI,              // fail CI if someone leaves test.only in the code
   retries: isCI ? 2 : 0,         // retries help reveal flaky tests in the report
@@ -12,9 +15,10 @@ module.exports = defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
 
+  // Paths are relative to this folder (automationexercise/).
   reporter: [
     ['list'],
-    ['html', { open: 'never' }],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
     // Machine-readable results: used by scripts/notify-n8n.js to build the email
     ['json', { outputFile: 'test-results/results.json' }],
   ],
