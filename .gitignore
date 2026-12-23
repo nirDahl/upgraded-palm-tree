@@ -11,3 +11,6 @@ playwright/.cache/
 /playwright/.cache/
 /playwright/.auth/
 /playwright/.data/
+
+# Toolshop files downloaded by scripts/toolshop.ps1
+/toolshop/.cache/
