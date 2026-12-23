@@ -18,34 +18,39 @@ jobs:
     env:
       SPRINT: ${{ matrix.sprint }}
       DISABLE_LOGGING: "true"
+      # Toolshop's compose file plus our fix for its web image (see trial/toolshop.compose.override.yml)
+      COMPOSE: docker compose -f docker-compose.prod.yml -f ../trial/toolshop.compose.override.yml
       TOOLSHOP_UI: http://localhost:4200
       TOOLSHOP_API: http://localhost:8091
 
     steps:
       - uses: actions/checkout@v6
 
-      # Only the Docker Compose file is needed; pinned so the trial is repeatable.
+      # Only the Docker Compose file and the web server config are needed; pinned so the trial is repeatable.
       - name: Get Toolshop's Docker Compose file
         uses: actions/checkout@v6
         with:
           repository: testsmith-io/practice-software-testing
           ref: 296d0fb21366e36fa8feab0b1f1c6127ca1fe004
           path: toolshop
-          sparse-checkout: docker-compose.prod.yml
+          sparse-checkout: |
+            docker-compose.prod.yml
+            _docker/vhost.conf
           sparse-checkout-cone-mode: false
 
       - name: Start Toolshop containers
         working-directory: toolshop
         run: |
           echo "START=$(date +%s)" >> "$GITHUB_ENV"
-          docker compose -f docker-compose.prod.yml up -d --pull missing --quiet-pull
+          # cron (scheduled jobs) isn't needed for tests, and its image has the same processor problem
+          $COMPOSE up -d --pull missing --quiet-pull mariadb laravel-api web angular-ui
           echo "CONTAINERS_UP=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Wait for the database
         working-directory: toolshop
         run: |
           for i in $(seq 1 60); do
-            if docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent 2>/dev/null; then
+            if $COMPOSE exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent 2>/dev/null; then
               echo "Database ready after $i checks"; exit 0
             fi
             sleep 2
@@ -55,15 +60,17 @@ jobs:
       - name: Create and seed the database
         working-directory: toolshop
         run: |
-          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan migrate:fresh --seed --force
+          $COMPOSE exec -T laravel-api php artisan migrate:fresh --seed --force
           echo "SEEDED=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Wait for the API
         run: |
           for i in $(seq 1 60); do
-            if curl -sf "$TOOLSHOP_API/status" > /dev/null; then
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$TOOLSHOP_API/status")
+            if [ "$code" = "200" ]; then
               echo "API_READY=$(date +%s)" >> "$GITHUB_ENV"; curl -s "$TOOLSHOP_API/status"; echo; exit 0
             fi
+            echo "Check $i: HTTP $code"
             sleep 3
           done
           echo "API did not answer"; exit 1
@@ -109,7 +116,7 @@ jobs:
       - name: Container logs (on failure)
         if: ${{ failure() }}
         working-directory: toolshop
-        run: docker compose -f docker-compose.prod.yml logs --tail 80
+        run: $COMPOSE logs --tail 80
 
       - name: Upload report
         if: ${{ !cancelled() }}
