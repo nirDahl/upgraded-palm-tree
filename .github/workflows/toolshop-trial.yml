@@ -1,0 +1,120 @@
+# Trial: can Toolshop (Practice Software Testing) run inside a GitHub Actions job,
+# and how long does it take to start? Runs the normal and the "with bugs" versions side by side.
+# Manual only, so it never affects the scheduled Playwright workflow.
+name: Toolshop trial
+
+on:
+  workflow_dispatch:
+
+jobs:
+  trial:
+    name: Toolshop ${{ matrix.sprint }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sprint: [sprint5, sprint5-with-bugs]
+    env:
+      SPRINT: ${{ matrix.sprint }}
+      DISABLE_LOGGING: "true"
+      TOOLSHOP_UI: http://localhost:4200
+      TOOLSHOP_API: http://localhost:8091
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # Only the Docker Compose file is needed; pinned so the trial is repeatable.
+      - name: Get Toolshop's Docker Compose file
+        uses: actions/checkout@v6
+        with:
+          repository: testsmith-io/practice-software-testing
+          ref: 296d0fb21366e36fa8feab0b1f1c6127ca1fe004
+          path: toolshop
+          sparse-checkout: docker-compose.prod.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Start Toolshop containers
+        working-directory: toolshop
+        run: |
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
+          docker compose -f docker-compose.prod.yml up -d --pull missing --quiet-pull
+          echo "CONTAINERS_UP=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Wait for the database
+        working-directory: toolshop
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent 2>/dev/null; then
+              echo "Database ready after $i checks"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Database did not start"; exit 1
+
+      - name: Create and seed the database
+        working-directory: toolshop
+        run: |
+          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan migrate:fresh --seed --force
+          echo "SEEDED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Wait for the API
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf "$TOOLSHOP_API/status" > /dev/null; then
+              echo "API_READY=$(date +%s)" >> "$GITHUB_ENV"; curl -s "$TOOLSHOP_API/status"; echo; exit 0
+            fi
+            sleep 3
+          done
+          echo "API did not answer"; exit 1
+
+      # The UI compiles on first start, which is usually the slowest part.
+      - name: Wait for the website
+        run: |
+          for i in $(seq 1 90); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$TOOLSHOP_UI")" = "200" ]; then
+              echo "UI_READY=$(date +%s)" >> "$GITHUB_ENV"; echo "Website ready after $i checks"; exit 0
+            fi
+            sleep 5
+          done
+          echo "Website did not start"; exit 1
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install Playwright
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run smoke checks
+        run: npx playwright test --config trial/playwright.config.js
+
+      - name: Timing summary
+        if: ${{ !cancelled() }}
+        run: |
+          s() { if [ -n "$1" ]; then echo "$(( $1 - START ))s"; else echo "not reached"; fi; }
+          {
+            echo "### Toolshop $SPRINT startup"
+            echo "| Milestone | Time from start |"
+            echo "|---|---|"
+            echo "| Containers running | $(s "$CONTAINERS_UP") |"
+            echo "| Database seeded | $(s "$SEEDED") |"
+            echo "| API answering | $(s "$API_READY") |"
+            echo "| Website ready | $(s "$UI_READY") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Container logs (on failure)
+        if: ${{ failure() }}
+        working-directory: toolshop
+        run: docker compose -f docker-compose.prod.yml logs --tail 80
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: toolshop-trial-${{ matrix.sprint }}
+          path: playwright-report-trial/
+          retention-days: 7
